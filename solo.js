@@ -170,6 +170,7 @@
   function check(prices) {
     let hit = false;
     for (const a of st.alerts) {
+      if (!a.fired && a.ref == null && prices[a.symbol]) { a.ref = prices[a.symbol].price; keep(); push.touch(); } // 見張り役に渡す、登録したときの価格
       const p = prices[a.symbol]?.open ? prices[a.symbol].price : null;
       if (p == null || a.fired) continue;
       const last = a.last; a.last = p;
@@ -180,6 +181,88 @@
     }
     if (hit) keep();
   }
+  // ---- 閉じていても届く通知。見張り役(alerts/)にアラートの一覧を渡し、届いたものを受け取る ----
+  const push = (() => {
+    const WATCH = ['XAUUSD', 'XAGUSD', 'BTCUSD', 'ETHUSD'], URL_ = 'https://mychart-alerts.tauromin8.workers.dev', KEY2 = 'mychart-push', can = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+    let me = null, dirty = false, ver = 0, run = null, seen = 0, bad = [], err = '', retry = 0;
+    try { me = JSON.parse(localStorage.getItem(KEY2)); } catch { /* 壊れていたら入れ直してもらう */ }
+    const remember = () => (me ? localStorage.setItem(KEY2, JSON.stringify(me)) : localStorage.removeItem(KEY2));
+    async function call(path, body, m = me) {
+      let r;
+      try { r = await fetch(URL_ + path, { method: 'POST', headers: { Authorization: 'Bearer ' + m.code, 'Content-Type': 'application/json' }, body: JSON.stringify({ device: m.device, ...body }), signal: AbortSignal.timeout(12000) }); } catch { throw Error('見張り役につながりません'); }
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw Error(d.error || '見張り役で失敗しました');
+      return d;
+    }
+    function took(r) {
+      seen = r.seen; bad = r.bad; let hit = false;
+      for (const f of r.fired) { const a = st.alerts.find(x => x.id === f.id); if (a && !a.fired) { a.fired = f.at; hit = true; } }
+      if (hit) keep();
+    }
+    const list = () => st.alerts.filter(a => !a.fired && a.ref > 0 && WATCH.includes(a.symbol)).map(({ id, symbol, price, ref, memo }) => ({ id, symbol, price, ref, memo }));
+    async function subscribe(m) {
+      const reg = await navigator.serviceWorker.register('sw.js'); await navigator.serviceWorker.ready;
+      const { key } = await call('/key', {}, m), old = await reg.pushManager.getSubscription();
+      const raw = Uint8Array.from(atob(key.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+      if (old) { const k = new Uint8Array(old.options.applicationServerKey || []); if (k.length === raw.length && k.every((v, i) => v === raw[i])) return old.toJSON(); await old.unsubscribe(); }
+      return (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: raw })).toJSON();
+    }
+    // 一覧を渡す。途中で変わったら、もう一度渡す
+    function sync() {
+      return run ??= (async () => {
+        try {
+          do { const v = ver, sub = await subscribe(me); if (!me) return; const r = await call('/sync', { sub, alerts: list() }); took(r); dirty = v !== ver; } while (dirty && me);
+          err = '';
+        } catch (e) { err = e.message; clearTimeout(retry); retry = setTimeout(look, 15000); } finally { run = null; show(); }
+      })();
+    }
+    let t = 0;
+    const touch = () => { if (!me) return; dirty = true; ver++; clearTimeout(t); t = setTimeout(sync, 300); show(); };
+    const $ = i => document.getElementById(i), hm = s => new Date(s * 1000).toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit' });
+    function show() {
+      if (!$('puState')) return;
+      $('puForm').hidden = !!me; $('puOn').hidden = !me;
+      const late = me && seen && now() - seen > 600, blocked = me && Notification.permission !== 'granted';
+      $('puState').classList.toggle('bad', !!(err || late || blocked || bad.length));
+      $('puState').textContent = !me ? (err || 'オンにすると、この画面を閉じていてもスマホに通知が届きます。届くのはゴールド・シルバー・ビットコイン・イーサリアムだけです。') : blocked ? 'スマホの設定で、マイチャートの通知が止められています。許可してください。'
+        : err ? `${err}。まだ見張りに反映されていません。` : dirty || run ? '見張り役に伝えています…' : !seen ? '見張りが始まるのを待っています。' : late ? `見張りが ${hm(seen)} から止まっています。価格は自分で確かめてください。`
+        : bad.length ? `${bad.map(k => SYM[k].name).join('・')}の価格を取れず、見張れていません。` : `閉じていても届きます（${list().length}件を見張り中${seen ? '・最後の確認 ' + hm(seen) : ''}）。`;
+      const out = [...new Set(st.alerts.filter(a => !a.fired && !WATCH.includes(a.symbol)).map(a => SYM[a.symbol].name))];
+      $('puOut').textContent = me && out.length ? `${out.join('・')}のアラートは、画面を閉じていると届きません。` : '';
+    }
+    async function on() {
+      const b = $('puGo'), code = $('puCode').value.trim(); err = '';
+      if (!code) return $('puCode').focus();
+      b.disabled = true;
+      try {
+        if (await Notification.requestPermission() !== 'granted') throw Error('通知が許可されていません。スマホの設定で許可してください'); // 押した直後に聞かないと断られる
+        const m = { device: crypto.randomUUID(), code };
+        await subscribe(m); me = m; remember(); $('puCode').value = ''; dirty = true; await sync();
+      } catch (e) { err = e.message; } finally { b.disabled = false; show(); }
+    }
+    async function off() {
+      try { await call('/off'); } catch (e) { err = e.message + '。もう一度オフにしてください'; return show(); }
+      me = null; dirty = false; err = ''; remember();
+      try { await (await (await navigator.serviceWorker.getRegistration())?.pushManager.getSubscription())?.unsubscribe(); } catch { /* 見張り役からは消えている */ }
+      show();
+    }
+    async function look() {
+      if (!me || document.hidden || run) return;
+      if (dirty) return sync();
+      try { const r = await call('/state'); if (!r.on) { dirty = true; return sync(); } took(r); err = ''; } catch (e) { err = e.message; } show();
+    }
+    function mount(after) {
+      const box = document.createElement('div'); after.after(box);
+      if (!can) { box.innerHTML = '<p class="hint" id="puNo"></p>'; $('puNo').textContent = /iPhone|iPad/.test(navigator.userAgent) ? 'iPhoneで閉じていても通知を受け取るには、ホーム画面に追加したアイコンから開いてください。' : 'このブラウザーでは、閉じている間の通知を受け取れません。'; return; }
+      box.innerHTML = `<div class="row" id="puForm"><input id="puCode" autocomplete="off" autocapitalize="none" spellcheck="false" aria-label="合言葉" placeholder="合言葉"><button id="puGo">閉じていても届ける</button></div>
+<div class="row" id="puOn"><button id="puTest">通知を試す</button><button id="puOff">オフにする</button></div><p class="hint" id="puState" role="status"></p><p class="hint bad" id="puOut"></p>`;
+      $('puGo').onclick = on; $('puOff').onclick = off;
+      $('puTest').onclick = async () => { try { await call('/test'); err = ''; } catch (e) { err = e.message; } show(); };
+      show(); if (me) { dirty = true; sync(); }
+      setInterval(look, 30000); document.addEventListener('visibilitychange', look);
+    }
+    return { touch, mount: URL_.startsWith('http') ? mount : null };
+  })();
   const mt5 = { source: 'api', connected: false, busy: false, message: '', server: '', measured: true, names: {}, candidates: {}, chosen: {}, account: {}, rev: '' };
   const copy = v => JSON.parse(JSON.stringify(v));
 
@@ -204,7 +287,7 @@
     else if (name === 'alert/add') st.alerts.push({ id: ++st.seq, symbol: d.symbol, price: +d.price, memo: String(d.memo || '').slice(0, 100), fired: 0, last: null });
     else if (name === 'alert/delete') st.alerts = st.alerts.filter(a => a.id !== d.id);
     else throw Error('パソコンなしの版では使えません');
-    keep();
+    keep(); if (name.startsWith('alert/')) push.touch();
     return copy({ alerts: st.alerts, webhook: false, mt5 });
   };
 
@@ -212,5 +295,6 @@
   const g = i => document.getElementById(i), gone = e => { e.hidden = true; };
   const src = g('src').closest('.row'); gone(src); gone(src.previousElementSibling); gone(g('srcState'));
   const test = g('nTest'); gone(test); gone(g('hook').closest('.row')); gone(g('hookState'));
-  test.nextElementSibling.textContent = 'アラートは、この画面を開いている間だけ音とお知らせが出ます。線・アラート・設定は、この端末の中だけに保存されます。';
+  test.nextElementSibling.textContent = push.mount ? '線と設定は、この端末の中だけに保存されます。' : 'アラートは、この画面を開いている間だけ音とお知らせが出ます。線・アラート・設定は、この端末の中だけに保存されます。';
+  push.mount?.(g('alerts'));
 }
