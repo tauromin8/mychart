@@ -56,6 +56,7 @@ input[type=color]{padding:1px;width:34px;flex:none!important;height:28px}
 [data-phone] .ic{align-items:center;justify-content:center;min-width:32px}[data-phone] .menu button{padding:9px 14px}[data-phone] .watch{padding:10px 6px;font-size:15px}[data-phone] .side{margin:auto}
 [data-phone] #dlg{max-height:calc(100dvh - 24px)}[data-phone] #dPick{height:32vh}[data-phone] #dList{max-height:28vh}[data-phone] .side>#sBody,[data-phone] .side>#lBody,[data-phone] .side>#nBody,[data-phone] .side>#yBody{max-height:calc(100dvh - 240px)}
 @media(orientation:landscape){[data-phone] #grid.n2{grid-template:minmax(0,1fr)/repeat(2,minmax(0,1fr))}[data-phone] body{grid-template-rows:36px minmax(0,1fr)}[data-phone] aside{inset:36px 0 0}[data-phone] #menuBtn{min-height:28px}[data-phone] .bar button,[data-phone] .bar select{min-height:28px}}
+#pSide{margin:8px 0 2px;font-size:15px}#pOut b{font-size:16px}[data-phone] #conf button{flex:1;min-height:48px;font-size:16px}[data-phone] #trade .buy,[data-phone] #trade .sell{min-height:46px}
 [data-phone] #toast{left:10px;right:10px;bottom:14px}#tools{display:flex;gap:6px;flex-wrap:wrap}#tools:empty{display:none}#phoneUrl{text-align:left;overflow-wrap:anywhere}
 </style></head><body>
 <header><strong>マイチャート</strong><span class="gap"></span><span id="acct" hidden></span><span id="status" role="status">読み込み中</span>
@@ -72,6 +73,18 @@ input[type=color]{padding:1px;width:34px;flex:none!important;height:28px}
 <div class="row"><input id="tTp" type="number" step="any" aria-label="利確価格" placeholder="利確（任意）"><button data-pick="tTp">チャートで選ぶ</button></div>
 <div class="row"><button id="tBuy" class="buy">買いを確認</button><button id="tSell" class="sell">売りを確認</button></div></div>
 <p class="hint bad" id="tErr" role="alert"></p><div id="tList"></div></section>
+<section id="plan" hidden><h2>注文の計算（MT5に写す用）</h2><p class="hint">損切りを決めると、売買の向きとロットの目安が出ます。注文はMT5で出してください。</p>
+<div class="row"><input id="pE" type="number" step="any" inputmode="decimal" aria-label="注文価格" placeholder="注文価格（空なら今の価格）"><button data-pick="pE">チャートで選ぶ</button></div>
+<div class="row"><input id="pSl" type="number" step="any" inputmode="decimal" aria-label="損切り" placeholder="損切り"><button data-pick="pSl">チャートで選ぶ</button></div>
+<div class="row"><input id="pTp" type="number" step="any" inputmode="decimal" aria-label="利確" placeholder="利確（なくてもよい）"><button data-pick="pTp">チャートで選ぶ</button></div>
+<div class="row"><input id="pRisk" type="number" step="any" min="0" inputmode="numeric" aria-label="許せる損（円）" placeholder="許せる損（円）"><button id="pClear">消す</button></div>
+<div id="pOut" hidden><p id="pSide"></p>
+<div class="item" id="pLotRow"><span>ロットの目安</span><b class="num" id="pLot"></b><button data-copy="pLot">コピー</button></div>
+<div class="item" id="pERow"><span>注文価格</span><b class="num" id="pEv"></b><button data-copy="pEv">コピー</button></div>
+<div class="item"><span>損切り</span><b class="num" id="pSlv"></b><button data-copy="pSlv">コピー</button></div>
+<div class="item" id="pTpRow"><span>利確</span><b class="num" id="pTpv"></b><button data-copy="pTpv">コピー</button></div></div>
+<p class="hint bad" id="pErr" role="status"></p><p class="hint" id="pInfo"></p>
+<div class="row"><input id="pMt5" type="number" step="any" inputmode="decimal" aria-label="MT5の今の価格" placeholder="MT5の今の価格"><button id="pFix">ずれを直す</button></div><p class="hint" id="pOff"></p></section>
 <h2>アラート</h2><div class="row"><input id="aPrice" type="number" step="any" aria-label="アラート価格" placeholder="価格"><input id="aMemo" aria-label="メモ" placeholder="メモ" maxlength="100"><button id="aAdd">追加</button></div>
 <p class="hint" id="aHint"></p><div id="alerts"></div>
 <h2>描画</h2><div id="lines"></div>
@@ -96,5 +109,5 @@ input[type=color]{padding:1px;width:34px;flex:none!important;height:28px}
 <dialog id="look" class="side"><strong>チャートの色</strong><div class="row"><button data-look="dark">ダーク</button><button data-look="tv">TradingView風（黒）</button><button data-look="light">ライト</button></div>
 <div id="lBody"></div><div class="foot"><span class="gap"></span><button id="lNo">キャンセル</button><button id="lOk" class="on">OK</button></div></dialog>
 <script src="https://unpkg.com/lightweight-charts@5.4.0/dist/lightweight-charts.standalone.production.js" integrity="sha384-oqMcaI4Wk8y8LxBb5ZeIshGgv++WObZxJFlX2Q4YR6G15wDLNptTLuNelkiGmQzX" crossorigin="anonymous"></script>
-<script src="solo.js"></script><script src="indicators.js"></script><script src="app.js"></script>
+<script src="solo.js?v=fdb3b9dd"></script><script src="indicators.js?v=22be4102"></script><script src="app.js?v=312f7980"></script>
 </body></html>

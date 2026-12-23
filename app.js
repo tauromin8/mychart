@@ -540,7 +540,7 @@ class Cell {
     const sel = !this.tool && Cell.sel?.sym === this.cfg.symbol && Cell.sel;
     if (this.tool) b.append(el('button', 'やめる', { className: 'on', onclick: () => this.pickTool(null) }));
     else if (sel) b.append(icon('gear', '選んだ線の設定', () => openLine(sel.sym, sel.k, sel.l)), icon('del', '選んだ線を削除', () => { dropLine(sel.sym, sel.k, sel.l); this.toolbar(); }));
-    else drop(el('button', '描く ▾'), () => [{ head: '描く' }, ...['h', 't', 'p', 'v', 'w', 'r', 'f', 'x'].map(k => [NAME[k], () => this.pickTool(k)]), null, ['アラート', () => this.pickTool('a')], ['表示を元に戻す', () => this.home()]]);
+    else drop(el('button', '描く ▾'), () => [{ head: '描く' }, ...['h', 't', 'p', 'v', 'w', 'r', 'f', 'x'].map(k => [NAME[k], () => this.pickTool(k)]), null, ...(window.SOLO ? [['注文の計算', () => { setActive(this.idx); showSide(true); $('plan').scrollIntoView(); }]] : []), ['アラート', () => this.pickTool('a')], ['表示を元に戻す', () => this.home()]]);
     this.ask(b);
   }
   // 描いている間の案内
@@ -779,6 +779,8 @@ class Cell {
     for (const p of [...(S.trade?.positions || []), ...(S.trade?.orders || [])]) if (p.symbol === sym) {
       own(p.price, look().text, `${SIDE[p.side]} ${p.lot}${p.kind ? ' 待機' : ''}`, !!p.kind); own(p.sl, DOWN, '損切り', true); own(p.tp, UP, '利確', true);
     }
+    const pl = window.SOLO && S.ui.plan?.[sym];
+    if (pl) { own(pl.e, look().text, '注文', false); own(pl.sl, DOWN, '損切り', true); own(pl.tp, UP, '利確', true); }
     for (const l of d.t) { const t = new Trend(this, l); this.candle.attachPrimitive(t); this.trends.push({ s: t, l }); }
     for (const l of d.o) {
       const s = new Shape(this, l); this.candle.attachPrimitive(s); this.shapes.push({ s, l });
@@ -1017,7 +1019,7 @@ class Cell {
   click(p) {
     const sym = this.cfg.symbol, raw = p.price ?? this.candle.coordinateToPrice(p.point.y);
     if (raw == null) return;
-    if (this.tool === 'pick') { $(this.pick).value = fmt(sym, raw); this.tool = null; return this.toolbar(); }
+    if (this.tool === 'pick') { const q = $(this.pick); q.value = fmt(sym, raw); this.tool = null; showSide(true); q.dispatchEvent(new Event('input')); q.scrollIntoView({ block: 'center' }); return this.toolbar(); }
     const v = +fmt(sym, raw);
     if (this.tool === 'a') addAlert(sym, v, '');
     else if (this.tool === 'h') draws(sym).h.push(newLine('h', { p: v }));
@@ -1109,6 +1111,7 @@ function item(text, done, onDel) {
   d.append(el('span', text), el('button', '削除', { onclick: onDel })); return d;
 }
 function renderSide() {
+  showPlan();
   showSource(S.mt5);
   const sym = cells[active].cfg.symbol, d = draws(sym);
   $('aHint').textContent = `${S.symbols[sym].name}に追加します。1回鳴ると終了です。`;
@@ -1152,8 +1155,8 @@ function showTrade(r) {
   $('acct').className = demo ? 'demo' : 'real';
   $('acct').textContent = demo ? 'デモ口座' : a.mode === 'real' ? '本番口座（注文不可）' : '口座を確認できません（注文不可）';
   const canTrade = S.symbols[cells[active].cfg.symbol].trade !== false;
-  $('tForm').hidden = !demo || !canTrade || S.remote;
-  $('tInfo').textContent = S.remote ? '注文と決済は、アプリを動かしているパソコンからだけできます。' : !demo ? '今の口座はデモ口座ではないため、注文できません。MT5でデモ口座にログインすると使えます。'
+  $('tForm').hidden = !demo || !canTrade;
+  $('tInfo').textContent = !demo ? '今の口座はデモ口座ではないため、注文できません。MT5でデモ口座にログインすると使えます。'
     : !a.algo ? 'MT5の「アルゴリズム取引」ボタンをオンにすると注文できます。' : !canTrade ? `${S.symbols[cells[active].cfg.symbol].name}はチャートとアラート専用です。注文できるのは${Object.values(S.symbols).filter(s => s.trade).map(s => s.name).join('・')}です。`
     : `${S.symbols[cells[active].cfg.symbol].name}を注文します。1回の上限は${a.maxLot}ロットです。`;
   $('tBuy').disabled = $('tSell').disabled = !demo || !a.algo || !canTrade;
@@ -1163,7 +1166,7 @@ function showTrade(r) {
   const t = r.trade || { positions: [], orders: [] };
   const line = (p, op, name) => {
     const d = item(`${S.symbols[p.symbol].name} ${SIDE[p.side]}${p.kind ? KIND[p.kind] : ''} ${p.lot} @ ${fmt(p.symbol, p.price)}`, 0, () => preview({ op, ticket: p.ticket }));
-    d.lastChild.textContent = name; d.lastChild.hidden = !!S.remote;
+    d.lastChild.textContent = name;
     if (op === 'close') d.insertBefore(el('b', yen(p.profit), { className: 'num ' + (p.profit >= 0 ? 'up' : 'down') }), d.lastChild);
     return d;
   };
@@ -1196,13 +1199,18 @@ $('cYes').onclick = async () => {
     $('conf').close();
     const t = el('div', `完了しました（番号 ${r.ticket}${r.partial ? '・一部だけ成立' : ''}）`, { onclick: () => t.remove() });
     $('toast').append(t); setTimeout(() => t.remove(), 6000);
-  } catch (e) { $('cErr').textContent = e.message; $('cYes').hidden = true; $('cNo').textContent = '閉じる'; }
+  } catch (e) {
+    // 返事が届かないまま通信が切れたときは、注文が通っていることがある。二重に出さないよう確かめてもらう
+    const lost = e instanceof TypeError || e instanceof SyntaxError;
+    $('cErr').textContent = lost ? '通信が切れたため、結果を確認できません。通っている可能性があるので、もう一度押す前に、注文の一覧かMT5で確認してください。' : e.message; $('cYes').hidden = true; $('cNo').textContent = '閉じる'; }
 };
 $('cNo').onclick = () => $('conf').close();
 $('conf').onclose = () => { conf = null; };
 $('tKind').onchange = () => { $('tPriceRow').hidden = $('tKind').value !== 'pending'; };
 for (const side of ['buy', 'sell']) $(side === 'buy' ? 'tBuy' : 'tSell').onclick = () => preview({ op: 'send', order: { symbol: cells[active].cfg.symbol, side, kind: $('tKind').value, lot: +$('tLot').value, price: +$('tPrice').value, sl: +$('tSl').value, tp: +$('tTp').value } });
-document.querySelectorAll('[data-pick]').forEach(b => { b.onclick = () => { const c = cells[active]; c.tool = 'pick'; c.pick = b.dataset.pick; c.toolbar(); }; });
+document.querySelectorAll('[data-pick]').forEach(b => { b.onclick = () => { const c = cells[active]; c.tool = 'pick'; c.pick = b.dataset.pick; showSide(false); c.toolbar(); }; });
+// スマホの「メニュー」の開け閉め。パソコンでは何もしない
+let showSide = () => {};
 const watch = {};
 // 一覧に出す銘柄。S.ui.syms は本人が選んだもの、なければ最初の組み合わせ
 const mySyms = () => { const a = S.ui.syms ?? ['XAUUSD', 'BTCUSD', 'USDJPY', 'EURUSD', 'GBPJPY', 'XAGUSD', 'JP225']; return Object.keys(S.symbols).filter(k => a.includes(k)); };
@@ -1231,7 +1239,7 @@ function beep() {
 async function poll() {
   try {
     const keys = [...new Set(cells.map(c => `${c.cfg.symbol}:${c.cfg.tf}`))].join(',');
-    const syms = [...new Set([...mySyms(), ...cells.map(c => c.cfg.symbol)])].filter(k => { if (noSrc(k)) { watch[k].n.className = 'hint'; watch[k].n.textContent = 'MT5のみ'; watch[k].p = null; } return !noSrc(k); });
+    const syms = [...new Set([...(window.SOLO ? ['USDJPY'] : []), ...mySyms(), ...cells.map(c => c.cfg.symbol)])].filter(k => { if (noSrc(k)) { watch[k].n.className = 'hint'; watch[k].n.textContent = 'MT5のみ'; watch[k].p = null; } return !noSrc(k); });
     const r = await api(`live?keys=${keys}&since=${seen}&syms=${syms.join(',')}`, null, AbortSignal.timeout(30000)); // 電波が切れても止まったままにしない
     for (const [k, p] of Object.entries(r.prices)) {
       const w = watch[k];
@@ -1244,7 +1252,7 @@ async function poll() {
     for (const e of r.events) { seen = Math.max(seen, e.id); const t = el('div', `${e.title}（${e.body}）`, { onclick: () => t.remove() }); $('toast').append(t); beep(); }
     const key = JSON.stringify(r.alerts.map(a => [a.id, a.fired]));
     if (key !== alertsKey) { alertsKey = key; S.alerts = r.alerts; redraw(); }
-    showPhone(r.phoneUrl); await pull(r.revs);
+    showPlan(); showPhone(r.phoneUrl); await pull(r.revs);
     r.mt5.source === 'mt5' && r.mt5.message ? status(r.mt5.busy ? 'MT5 応答待ち' : 'MT5 未接続', true) : r.errors.length ? status('一部の価格を取得できません', true) : status('更新 ' + new Date().toLocaleTimeString('ja-JP'));
   } catch (e) { status('サーバーに接続できません', true); }
   setTimeout(poll, 2000);
@@ -1261,9 +1269,59 @@ $('phoneUrl').onclick = () => copyText($('phoneUrl').textContent);
 if (PHONE) {
   $('tools').append($('lookBtn'), $('layouts')); $('menuBtn').hidden = false;
   const side = document.querySelector('aside'), open = on => { side.classList.toggle('open', on); $('menuBtn').textContent = on ? '閉じる' : 'メニュー'; $('menuBtn').ariaExpanded = on; };
+  showSide = open;
   $('menuBtn').onclick = () => open(!side.classList.contains('open'));
   // 銘柄や画面の数を選んだら、チャートに戻る
   $('watch').addEventListener('click', () => open(false)); $('layouts').addEventListener('click', () => open(false));
+}
+
+// ---- 注文の計算(パソコンなし版だけ)。注文は出さず、MT5に写す値を出す ----
+// [1ロットの大きさ, ロットの最小と刻み, 損益の通貨]。2026-12-23に本人のMT5の銘柄の仕様から写した
+const FXL = 1e5, LOTS = { XAUUSD: [100, 0.01, 'USD'], XAGUSD: [5000, 0.01, 'USD'], USOIL: [1000, 0.01, 'USD'], BTCUSD: [1, 0.01, 'USD'], ETHUSD: [1, 0.01, 'USD'], JP225: [1, 1, 'JPY'], US30: [1, 0.1, 'USD'], NAS100: [1, 0.1, 'USD'], US500: [1, 0.1, 'USD'],
+  EURUSD: [FXL, 0.01, 'USD'], GBPUSD: [FXL, 0.01, 'USD'], AUDUSD: [FXL, 0.01, 'USD'], USDJPY: [FXL, 0.01, 'JPY'], GBPJPY: [FXL, 0.01, 'JPY'], EURJPY: [FXL, 0.01, 'JPY'], AUDJPY: [FXL, 0.01, 'JPY'] };
+// 計算だけの部分。e 注文価格 / sl 損切り / tp 利確 / risk 許せる損(円) / usd ドル円
+function planOf(sym, { e, sl, tp, risk, usd }) {
+  const [size, step, cur] = LOTS[sym], rate = cur === 'JPY' ? 1 : usd;
+  if (!(e > 0) || !(sl > 0) || e === sl) return null;
+  const buy = sl < e, yen1 = d => Math.abs(d) * size * rate, r = { buy, step, size, bad: !!tp && (buy ? tp <= e : tp >= e), one: yen1(e - sl) };
+  if (!r.bad && tp) { r.gain1 = yen1(tp - e); r.ratio = Math.abs(tp - e) / Math.abs(e - sl); }
+  if (risk > 0 && r.one > 0) { const n = Math.floor(risk / r.one / step + 1e-9); r.lot = n * step; r.txt = r.lot.toFixed(step < 0.1 ? 2 : step < 1 ? 1 : 0); }
+  return r;
+}
+const gap = {}; // MT5の価格とのずれ。時間がたつと変わるので、30分で消す
+let planSym;
+function showPlan() {
+  if (!window.SOLO || !cells[active]) return;
+  const sym = cells[active].cfg.symbol, p = S.ui.plan?.[sym] || {}, now = watch[sym]?.p;
+  $('plan').hidden = false;
+  if (sym !== planSym) { planSym = sym; $('pE').value = p.e ?? ''; $('pSl').value = p.sl ?? ''; $('pTp').value = p.tp ?? ''; $('pMt5').value = ''; $('pRisk').value = S.ui.risk ?? ''; }
+  if (gap[sym] && Date.now() - gap[sym].at > 18e5) delete gap[sym];
+  const g = gap[sym]?.d || 0, usd = watch.USDJPY?.p, r = planOf(sym, { e: p.e || now, sl: p.sl, tp: p.tp, risk: S.ui.risk, usd }), jp = v => Math.round(v).toLocaleString('ja-JP') + '円', f = v => fmt(sym, v + g);
+  $('pOff').textContent = gap[sym] ? `MT5に合わせて ${g >= 0 ? '+' : ''}${fmt(sym, g)} 直しています（30分で元に戻ります）。` : ['US30', 'NAS100', 'US500', 'JP225', 'USOIL', 'BTCUSD', 'ETHUSD'].includes(sym) ? `${S.symbols[sym].name}はMT5と価格がずれやすいので、写す前にずれを直してください。` : 'MT5と価格が違うときは、MT5の今の価格を入れてください。';
+  $('pOut').hidden = !r; $('pErr').textContent = ''; $('pInfo').textContent = '';
+  if (!r) { if (p.sl && !now && !p.e) $('pErr').textContent = '今の価格を待っています。'; return; }
+  $('pSide').textContent = `${S.symbols[sym].name}を ${r.buy ? '買い' : '売り'}（${p.e ? '指値・逆指値' : '成行'}）`; $('pSide').className = r.buy ? 'up' : 'down';
+  $('pERow').hidden = !p.e; if (p.e) $('pEv').textContent = f(p.e);
+  $('pSlv').textContent = f(p.sl); $('pTpRow').hidden = !p.tp || r.bad; if (p.tp) $('pTpv').textContent = f(p.tp);
+  const ok = r.lot > 0, unknown = Number.isNaN(r.one) || r.one == null;
+  $('pLotRow').hidden = !ok; $('pLot').textContent = ok ? r.txt : '';
+  $('pErr').textContent = r.bad ? `${r.buy ? '買い' : '売り'}の利確は、注文価格より${r.buy ? '上' : '下'}にしてください。` : unknown ? 'ドル円の価格を待っています。' : S.ui.risk > 0 && !ok ? `いちばん小さい${r.step}ロットでも、損切りで約${jp(r.one * r.step)}の損になり、許せる損を超えます。` : '';
+  if (unknown) return;
+  $('pInfo').textContent = (ok ? `損切りで約${jp(r.one * r.lot)}の損${r.gain1 ? `、利確で約${jp(r.gain1 * r.lot)}の利益（損1に対して${r.ratio.toFixed(1)}）` : ''}。` : S.ui.risk > 0 ? '' : '許せる損を入れると、ロットの目安が出ます。') + `1ロット＝${r.size.toLocaleString('ja-JP')}で計算した目安です。スプレッドや手数料は入っていません。証拠金が足りるかも含めて、MT5の画面で確かめてください。`;
+}
+if (window.SOLO) {
+  const num = id => { const v = parseFloat($(id).value); return v > 0 ? v : undefined; };
+  const put = () => { const sym = cells[active].cfg.symbol, p = { e: num('pE'), sl: num('pSl'), tp: num('pTp') }; (S.ui.plan ??= {})[sym] = p; if (!p.e && !p.sl && !p.tp) delete S.ui.plan[sym]; S.ui.risk = num('pRisk'); cells.forEach(c => c.drawObjects()); showPlan(); save(); };
+  for (const id of ['pE', 'pSl', 'pTp', 'pRisk']) $(id).addEventListener('input', put);
+  $('pClear').onclick = () => { for (const id of ['pE', 'pSl', 'pTp']) $(id).value = ''; put(); };
+  $('pFix').onclick = () => {
+    const sym = cells[active].cfg.symbol, v = num('pMt5'), now = watch[sym]?.p;
+    if (!v) { delete gap[sym]; return showPlan(); }
+    if (!now) return note('今の価格を待っています');
+    if (Math.abs(v - now) > now * 0.02) return note('今の価格と離れすぎています。銘柄と数字を確かめてください');
+    gap[sym] = { d: v - now, at: Date.now() }; $('pMt5').value = ''; showPlan();
+  };
+  document.querySelectorAll('[data-copy]').forEach(b => { b.onclick = () => copyText($(b.dataset.copy).textContent); });
 }
 
 // 数秒で消えるお知らせ。ボタンを1つ付けられる
