@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow"><title>マイチャート</title><link rel="icon" href="icon.png"><link rel="apple-touch-icon" href="icon.png"><link rel="manifest" href="app.webmanifest">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black"><meta name="apple-mobile-web-app-title" content="マイチャート"><meta name="theme-color" content="#000000">
+<style>
+:root{color-scheme:dark;accent-color:#e0b24a;--bg:#10141c;--panel:#171c27;--line:#2a3140;--text:#d6dbe6;--dim:#8a94a8;--accent:#e0b24a;--up:#2fa58c;--down:#e2574c;--hover:#232a39;--on:#332c1b;--pop:#171c27}
+/* TradingViewの黒。チャートの色(look.ui)に合わせて app.js が切り替える */
+:root[data-ui=black]{accent-color:#dbdbdb;--bg:#000;--panel:#000;--line:#2e2e2e;--text:#dbdbdb;--dim:#9f9f9f;--accent:#8c8c8c;--up:#089981;--down:#f23645;--hover:#1f1f1f;--on:#303030;--pop:#1a1a1a}
+:root[data-ui=black] button.on{color:#fff;border-color:transparent}:root[data-ui=black] dialog{--line:#3d3d3d;--hover:#2e2e2e;--on:#4a4a4a}
+*{box-sizing:border-box}
+body{margin:0;height:100vh;display:grid;grid-template:42px minmax(0,1fr)/minmax(0,1fr) 260px;background:var(--bg);color:var(--text);font:13px/1.5 "Segoe UI","Yu Gothic UI",sans-serif}
+button,input,select,textarea{font:inherit;color:inherit;background:transparent;border:1px solid var(--line);border-radius:4px;padding:3px 8px}
+button{cursor:pointer}button:hover{background:var(--hover)}button:disabled{opacity:.45;cursor:default}button.on{background:var(--on);border-color:var(--accent);color:var(--accent)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:1px}select option{background:var(--pop)}
+header{grid-column:1/-1;display:flex;align-items:center;gap:6px;padding:0 10px;background:var(--panel);border-bottom:1px solid var(--line)}
+header .gap{flex:1}#status{color:var(--dim)}#status.bad{color:var(--down)}
+#grid{display:grid;gap:3px;padding:3px;min-height:0}
+#grid.n1{grid-template:minmax(0,1fr)/minmax(0,1fr)}#grid.n2{grid-template:minmax(0,1fr)/repeat(2,minmax(0,1fr))}#grid.n4{grid-template:repeat(2,minmax(0,1fr))/repeat(2,minmax(0,1fr))}
+.cell{display:flex;flex-direction:column;min-height:0;border:1px solid var(--line);background:var(--bg)}
+.cell.active{border-color:var(--accent)}
+.bar{display:flex;flex-wrap:wrap;align-items:center;gap:2px;padding:3px 6px;background:var(--panel)}
+.bar{position:relative}.bar .hint{position:absolute;z-index:6;top:calc(100% + 4px);left:50%;transform:translateX(-50%);margin:0;padding:3px 10px;border-radius:4px;background:#2962ff;color:#fff;white-space:nowrap;pointer-events:none}.bar button{border-color:transparent;padding:2px 5px}.bar .ic{padding:5px;color:var(--text)}.bar button.on{border-color:var(--accent)}#grid:not(.n1) .bar{column-gap:0}#grid:not(.n1) .bar button{padding:2px 4px}
+.plot{flex:1;min-height:0;position:relative}.legend{position:absolute;left:8px;top:4px;z-index:3;pointer-events:none;color:var(--ltext);font-size:12px;font-variant-numeric:tabular-nums}
+.plot.draw{cursor:crosshair}
+.menu{position:fixed;z-index:20;min-width:210px;max-width:320px;max-height:calc(100vh - 8px);overflow:auto;padding:4px;background:var(--pop);color:var(--text);border:1px solid var(--line);border-radius:6px;box-shadow:0 6px 20px #000a;outline:0}.menu button{display:flex;width:100%;justify-content:space-between;gap:16px;text-align:left;border-color:transparent;padding:4px 10px}.menu button:focus{background:var(--hover);outline:0}.menu hr{border:0;border-top:1px solid var(--line);margin:4px 0}.mhead{padding:3px 10px;color:var(--dim);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.menu kbd{font:inherit;font-size:12px;color:var(--dim)}
+aside{overflow:auto;background:var(--panel);border-left:1px solid var(--line);padding:10px}
+h2{font-size:12px;color:var(--dim);font-weight:600;margin:16px 0 6px}h2:first-child{margin-top:0}
+[hidden]{display:none!important}.hint.bad{color:var(--down)}.buy,.sell{flex:1;color:#fff}.buy{background:#1f7a68}.sell{background:#a83f37}.buy:hover{background:#26917c}.sell:hover{background:#bf4a41}
+#trade h2{margin-top:16px}#cBody{display:grid;grid-template-columns:auto 1fr;gap:4px 16px;margin:8px 0 14px}#cBody dt{color:var(--dim)}#cBody dd{margin:0}
+#acct{padding:1px 8px;border-radius:4px;border:1px solid var(--dim)}#acct.real{border-color:var(--down);color:var(--down)}#acct.demo{border-color:var(--up);color:var(--up)}
+.shead{display:flex;justify-content:space-between;align-items:center}.shead button{padding:2px 8px}#yBody{max-height:calc(100vh - 250px);overflow:auto;margin:8px 0}
+.watch{display:flex;width:100%;justify-content:space-between;border-color:transparent;padding:6px}
+.num{font-variant-numeric:tabular-nums}.up{color:var(--up)}.down{color:var(--down)}
+.item{display:flex;align-items:center;gap:6px;padding:4px 0;border-bottom:1px solid var(--line)}.item span{flex:1;overflow-wrap:anywhere}.item.done{color:var(--dim)}
+.row{display:flex;gap:4px;margin:4px 0}.row input,.row select{min-width:0;flex:1}.hint{color:var(--dim);font-size:12px;margin:4px 0}
+dialog{background:var(--pop);color:var(--text);border:1px solid var(--line);border-radius:8px;width:430px;max-width:calc(100vw - 16px)}dialog::backdrop{background:#0008}
+#dlg{width:720px}.cols{display:grid;grid-template-columns:1fr 1.25fr;gap:20px}#dFind{width:100%}#dPick,#dList{overflow:auto}#dPick{height:380px}#dList{max-height:240px;margin-bottom:8px}.pick{display:block;width:100%;text-align:left;border-color:transparent;padding:5px 6px}
+.side{width:500px;margin:52px 12px auto auto}.side::backdrop{background:transparent}#sBody,#lBody{max-height:calc(100vh - 250px);overflow:auto;margin:8px 0}
+.field{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:4px 0;min-height:36px}.field>span:first-child{flex:1 0 96px}.field input[type=number]{width:96px}.field input[type=range]{width:64px;padding:0}.field input:not([type]){width:76px}
+.tabs{display:flex;gap:4px;margin-top:8px;border-bottom:1px solid var(--line)}.tabs button{border:0;border-radius:0;border-bottom:2px solid transparent;color:var(--dim)}.tabs [aria-selected=true]{border-color:var(--accent);color:var(--text)}
+.lset{flex:1;min-width:0;display:flex;align-items:center;gap:8px;text-align:left;border-color:transparent;padding:3px 4px}.lset i{flex:none;width:18px}
+#line{width:400px}#nBody{margin:8px 0;max-height:calc(100vh - 250px);overflow:auto}#nBody textarea{display:block;width:100%;resize:vertical;margin:2px 0 6px}.foot{display:flex;gap:6px;margin-top:12px}.gap{flex:1}
+.legend{max-width:calc(100% - 90px);white-space:nowrap}.legend>div:first-child{overflow:hidden;text-overflow:ellipsis}.lrow,.lfold{pointer-events:auto}.lrow{display:flex;width:max-content;max-width:100%;align-items:center;gap:6px;min-height:22px;border-radius:4px;padding-right:2px}.lrow.off>.lname{opacity:.5}.lname,.lfold,.ic{border-color:transparent;padding:1px 4px}.lname{margin-left:-4px;color:var(--ltext)}.ic{display:inline-flex;padding:3px;color:var(--dim)}
+.lrow .ic{opacity:0}.lrow:hover,.lrow:focus-within{background:var(--lbg)}.lrow:hover .ic,.lrow:focus-within .ic,.lrow.off .ic{opacity:1}@media(hover:none){.lrow .ic{opacity:1}}
+input[type=color]{padding:1px;width:34px;flex:none!important;height:28px}
+#toast{position:fixed;right:276px;bottom:16px;z-index:9;display:grid;gap:8px}#toast div{background:var(--on);border:1px solid var(--accent);border-radius:6px;padding:10px 14px;cursor:pointer}
+.item .ic:disabled{opacity:.25}@media(max-width:800px){.cols{grid-template-columns:1fr}#dPick{height:200px}body{grid-template:42px minmax(0,1fr) 200px/minmax(0,1fr)}aside{border-left:0;border-top:1px solid var(--line)}#toast{right:16px}}
+/* スマホ(app.js が data-phone を付ける)。チャートを全面に出し、右の欄は「メニュー」で開く */
+[data-phone] body{height:100dvh;grid-template:44px minmax(0,1fr)/minmax(0,1fr);overflow:hidden;overscroll-behavior:none;-webkit-text-size-adjust:100%}
+[data-phone] header strong{display:none}[data-phone] header{grid-column:1}[data-phone] #menuBtn{min-height:34px;padding:3px 12px}[data-phone] #status{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+[data-phone] #grid{padding:0}[data-phone] #grid.n2{grid-template:repeat(2,minmax(0,1fr))/minmax(0,1fr)}[data-phone] #layouts [data-n="4"]{display:none}
+[data-phone] .cell{border-width:0 0 1px}[data-phone] .plot{touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+[data-phone] .bar{flex-wrap:nowrap;gap:4px}[data-phone] .bar button,[data-phone] .bar select{min-height:34px;padding:3px 8px!important;white-space:nowrap}[data-phone] .bar select{min-width:0;flex:0 1 auto}
+[data-phone] aside{display:none;position:fixed;inset:44px 0 0;z-index:8;border:0;padding:12px 14px 40px;overscroll-behavior:contain}[data-phone] aside.open{display:block}
+[data-phone] input:not([type=checkbox]):not([type=range]):not([type=color]),[data-phone] select,[data-phone] textarea{font-size:16px}[data-phone] aside button,[data-phone] dialog button{min-height:36px}
+[data-phone] .ic{align-items:center;justify-content:center;min-width:32px}[data-phone] .menu button{padding:9px 14px}[data-phone] .watch{padding:10px 6px;font-size:15px}[data-phone] .side{margin:auto}
+[data-phone] #dlg{max-height:calc(100dvh - 24px)}[data-phone] #dPick{height:32vh}[data-phone] #dList{max-height:28vh}[data-phone] .side>#sBody,[data-phone] .side>#lBody,[data-phone] .side>#nBody,[data-phone] .side>#yBody{max-height:calc(100dvh - 240px)}
+@media(orientation:landscape){[data-phone] #grid.n2{grid-template:minmax(0,1fr)/repeat(2,minmax(0,1fr))}[data-phone] body{grid-template-rows:36px minmax(0,1fr)}[data-phone] aside{inset:36px 0 0}[data-phone] #menuBtn{min-height:28px}[data-phone] .bar button,[data-phone] .bar select{min-height:28px}}
+[data-phone] #toast{left:10px;right:10px;bottom:14px}#tools{display:flex;gap:6px;flex-wrap:wrap}#tools:empty{display:none}#phoneUrl{text-align:left;overflow-wrap:anywhere}
+</style></head><body>
+<header><strong>マイチャート</strong><span class="gap"></span><span id="acct" hidden></span><span id="status" role="status">読み込み中</span>
+<button id="lookBtn">チャートの色</button><span id="layouts"><button data-n="1">1画面</button> <button data-n="2">2画面</button> <button data-n="4">4画面</button></span><button id="menuBtn" hidden>メニュー</button></header>
+<main id="grid"></main>
+<aside>
+<div id="tools"></div><div class="shead"><h2>銘柄</h2><button id="symBtn" hidden>＋ 追加</button></div><div id="watch"></div>
+<h2>価格の元</h2><div class="row"><select id="src" aria-label="価格の元"><option value="api">公開API（Binance・GMOコイン）</option><option value="mt5">MT5（お使いの業者）</option></select></div>
+<div class="row" id="srcNameRow" hidden><select id="srcName" aria-label="MT5での銘柄名"></select></div><p class="hint" id="srcState"></p>
+<section id="trade" hidden><h2>注文（デモ口座専用）</h2><p class="hint" id="tInfo"></p><div id="tForm">
+<div class="row"><select id="tKind" aria-label="注文の種類"><option value="market">成行</option><option value="pending">指値・逆指値</option></select><input id="tLot" type="number" step="0.01" min="0.01" value="0.01" aria-label="ロット"><span class="hint">ロット</span></div>
+<div class="row" id="tPriceRow" hidden><input id="tPrice" type="number" step="any" aria-label="注文価格" placeholder="注文価格"><button data-pick="tPrice">チャートで選ぶ</button></div>
+<div class="row"><input id="tSl" type="number" step="any" aria-label="損切り価格" placeholder="損切り（必須）"><button data-pick="tSl">チャートで選ぶ</button></div>
+<div class="row"><input id="tTp" type="number" step="any" aria-label="利確価格" placeholder="利確（任意）"><button data-pick="tTp">チャートで選ぶ</button></div>
+<div class="row"><button id="tBuy" class="buy">買いを確認</button><button id="tSell" class="sell">売りを確認</button></div></div>
+<p class="hint bad" id="tErr" role="alert"></p><div id="tList"></div></section>
+<h2>アラート</h2><div class="row"><input id="aPrice" type="number" step="any" aria-label="アラート価格" placeholder="価格"><input id="aMemo" aria-label="メモ" placeholder="メモ" maxlength="100"><button id="aAdd">追加</button></div>
+<p class="hint" id="aHint"></p><div id="alerts"></div>
+<h2>描画</h2><div id="lines"></div>
+<section id="phone" hidden><h2>スマホで見る</h2><p class="hint" id="phoneState"></p><button id="phoneUrl" title="押すとコピーします" hidden></button></section>
+<h2>通知</h2><button id="nTest">テスト通知</button>
+<p class="hint">スマホにも届けたい場合は、DiscordのWebhook URLを入れてください。</p>
+<div class="row"><input id="hook" type="password" autocomplete="off" aria-label="Discord Webhook URL" placeholder="Webhook URL"><button id="hookSave">保存</button></div><p class="hint" id="hookState"></p>
+</aside>
+<div id="toast" role="alert"></div>
+<dialog id="conf"><h2 id="cTitle"></h2><dl id="cBody"></dl><p class="hint bad" id="cErr" role="alert"></p><div class="row"><button id="cNo" autofocus>やめる</button><button id="cYes"></button></div></dialog>
+<dialog id="dlg"><div class="cols"><section><h2>指標を追加</h2><input id="dFind" type="search" placeholder="名前で探す（例: RSI、一目、クロス）" aria-label="指標を探す"><div id="dPick"></div></section>
+<section><h2>この画面の指標</h2><div id="dList"></div><button id="dAll">この指標を全画面に入れる</button>
+<h2>テンプレート</h2><div class="row"><select id="dTpl" aria-label="テンプレート"></select><button id="dTplUse">使う</button><button id="dTplDel">削除</button></div>
+<div class="row"><input id="dTplName" maxlength="30" placeholder="今の構成に名前を付ける" aria-label="テンプレートの名前"><button id="dTplSave">保存</button></div></section></div>
+<div class="foot"><span class="gap"></span><button id="dClose">閉じる</button></div></dialog>
+<dialog id="set" class="side"><strong id="sTitle"></strong><div class="tabs" role="tablist"><button role="tab" data-tab="in">数値</button><button role="tab" data-tab="st">見た目</button><button role="tab" data-tab="tf">時間足</button></div>
+<div id="sBody"></div><div class="row"><button id="sReset">初期設定に戻す</button><button id="sDef">次からこの設定で追加</button></div>
+<div class="foot"><span class="gap"></span><button id="sNo">キャンセル</button><button id="sOk" class="on">OK</button></div></dialog>
+<dialog id="line" class="side"><strong id="nTitle"></strong><div id="nBody"></div><div class="row"><button id="nAll">この銘柄の線を全部これにする</button><button id="nDef">次からこの設定で引く</button></div>
+<div class="foot"><span class="gap"></span><button id="nNo">キャンセル</button><button id="nOk" class="on">OK</button></div></dialog>
+<dialog id="syms" class="side"><strong>一覧に出す銘柄</strong><p class="hint">チェックを入れると、右の一覧と左上の選択肢に出ます。外しても、引いた線やアラートは残ります。</p><div id="yBody"></div><div class="foot"><span class="gap"></span><button id="yOk" class="on">閉じる</button></div></dialog>
+<dialog id="look" class="side"><strong>チャートの色</strong><div class="row"><button data-look="dark">ダーク</button><button data-look="tv">TradingView風（黒）</button><button data-look="light">ライト</button></div>
+<div id="lBody"></div><div class="foot"><span class="gap"></span><button id="lNo">キャンセル</button><button id="lOk" class="on">OK</button></div></dialog>
+<script src="https://unpkg.com/lightweight-charts@5.4.0/dist/lightweight-charts.standalone.production.js" integrity="sha384-oqMcaI4Wk8y8LxBb5ZeIshGgv++WObZxJFlX2Q4YR6G15wDLNptTLuNelkiGmQzX" crossorigin="anonymous"></script>
+<script src="solo.js"></script><script src="indicators.js"></script><script src="app.js"></script>
+</body></html>
